@@ -116,23 +116,49 @@ export default defineContentScript({
       const blocks = [...document.querySelectorAll<HTMLElement>(site.blocks)];
       for (const b of blocks) {
         if (seen.has(b)) continue;
-        // Skip nested matches (a post's text inside the post)
-        if (blocks.some((o) => o !== b && o.contains(b) && seen.has(o))) continue;
-        const text = (b.innerText || '').trim();
-        if (text.length < 40 || !site.signal.test(text) || dismissed.has(keyOf(text))) continue;
+        // textContent needs no layout (innerText does), and a block is only re-read when its text grew.
+        const len = b.textContent?.length ?? 0;
+        if (len < 40 || checked.get(b) === len) continue;
+        checked.set(b, len);
+        // Skip nested matches (a post's text inside the post) — walk up, not across every block.
+        const outer = b.parentElement?.closest<HTMLElement>(site.blocks);
+        if (outer && seen.has(outer)) continue;
+        const text = (b.textContent ?? '').replace(/\s+/g, ' ').trim();
+        if (!site.signal.test(text) || dismissed.has(keyOf(text))) continue;
         seen.add(b);
         b.appendChild(chip(b));
       }
     }
 
+    // Busy pages (feeds, inboxes) mutate constantly. Debounce, but never wait more than 3 s; run when
+    // the browser is idle; and do nothing at all while the tab is in the background.
+    const checked = new WeakMap<Element, number>();
     let timer = 0;
+    let firstAsk = 0;
+    const idle = (fn: () => void) =>
+      typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 0);
+    const run = () => {
+      firstAsk = 0;
+      if (!document.hidden) idle(pass);
+    };
     const schedule = () => {
       clearTimeout(timer);
-      timer = window.setTimeout(pass, 700);
+      if (!firstAsk) firstAsk = Date.now();
+      timer = window.setTimeout(run, Date.now() - firstAsk > 3000 ? 0 : 700);
     };
     schedule();
-    const mo = new MutationObserver(schedule);
+    const mo = new MutationObserver((records) => {
+      // Our own chips appearing shouldn't trigger another pass.
+      const ours = records.every((r) => [...r.addedNodes, ...r.removedNodes].every((n) => n instanceof Element && n.hasAttribute('data-formvault-ui')));
+      if (!ours) schedule();
+    });
     mo.observe(document.body, { childList: true, subtree: true });
-    ctx.onInvalidated(() => mo.disconnect());
+    const onVisible = () => !document.hidden && schedule();
+    document.addEventListener('visibilitychange', onVisible);
+    ctx.onInvalidated(() => {
+      mo.disconnect();
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    });
   },
 });
