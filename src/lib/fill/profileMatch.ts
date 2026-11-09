@@ -82,10 +82,44 @@ export interface ProfileFill {
   value: string;
 }
 
+/**
+ * Personal details hackathon and event forms keep asking for. They're facts about you, so the AI must
+ * never guess them: FormVault asks once, remembers what you typed, and fills it locally after that.
+ */
+export const PERSONAL_DETAILS: [string, RegExp][] = [
+  ['T-shirt size', /\b(t\s*-?\s*shirt|shirt size|tee size|swag size|hoodie size)\b/],
+  ['Dietary restrictions', /\b(diet(ary)?|food (preference|restriction)s?|allerg(y|ies)|vegetarian|halal)\b/],
+  ['Pronouns', /\bpronouns?\b/],
+  ['Gender', /\b(gender|sex)\b/],
+  ['Date of birth', /\b(date of birth|birth\s*date|birthday|dob)\b/],
+  ['Age', /^(your |what is your )?age\b|\bhow old\b/],
+  ['Level of study', /\b(level of study|education level|current level of (study|education)|highest level)\b/],
+  ['Year of study', /\b(year of study|current year|which year|what year|semester)\b/],
+  ['Discord username', /\bdiscord\b/],
+  ['Resume link', /\b(resume|cv)\b.*\b(link|url)\b|\b(link|url)\b.*\b(resume|cv)\b/],
+];
+
+export function personalDetailFor(question: string): string | null {
+  const q = normalize(question);
+  // Narrower than NOT_ME: "Discord (for team matching)" is still about you; "teammate's T-shirt size" isn't.
+  if (!q || q.split(' ').length > 14 || /\b(team\s*mate|team member|member \d|partner|parent|father|mother|guardian|emergency|child)\b/.test(q))
+    return null;
+  return PERSONAL_DETAILS.find(([, re]) => re.test(q))?.[0] ?? null;
+}
+
 export function instantFill(f: ScannedField, p: Profile): ProfileFill | null {
   const key = profileKeyFor(f);
   let value = key ? profileValue(p, key) : undefined;
   let k: string | undefined = key ?? undefined;
+  const detail = key ? null : personalDetailFor(f.question);
+  if (!value && detail) {
+    // Stored under its standard label, so differently-worded questions still match.
+    const hit = Object.entries(p.extra ?? {}).find(([lab]) => normalize(lab) === normalize(detail));
+    if (hit?.[1]) {
+      value = hit[1];
+      k = 'extra';
+    }
+  }
   if (!value) {
     const ex = extraFor(p, f.question);
     if (ex) {
@@ -93,6 +127,7 @@ export function instantFill(f: ScannedField, p: Profile): ProfileFill | null {
       k = 'extra';
     }
   }
+  if (!value && detail) return { key: `extra:${detail}`, value: '' };
   if (!value || !k) return key ? { key, value: '' } : null;
   if (f.options?.length) {
     const o = bestOption(f.options, value);

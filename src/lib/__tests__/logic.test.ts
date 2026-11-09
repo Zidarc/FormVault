@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyInboxItem, propose, proposeProfile, relink, undoInboxAction } from '../inbox';
-import { instantFill, profileKeyFor } from '../fill/profileMatch';
+import { instantFill, personalDetailFor, profileKeyFor } from '../fill/profileMatch';
 import { decideMode, matchMemory } from '../fill/memory';
 import { detectPick } from '../fill/pick';
 import { classifySkills, parseCsv, toYearMonth } from '../import/files';
@@ -179,5 +179,21 @@ describe('inbox undo', () => {
     const undone = undoInboxAction(v, before, after);
     expect(undone.projects).toHaveLength(0);
     expect(undone.inbox.map((i) => i.section).sort()).toEqual(['hackathons', 'projects']);
+  });
+});
+
+describe('personal details', () => {
+  it('recognises the usual hackathon questions but not teammates', () => {
+    expect(personalDetailFor('T-Shirt Size')).toBe('T-shirt size');
+    expect(personalDetailFor('Any dietary restrictions or allergies?')).toBe('Dietary restrictions');
+    expect(personalDetailFor('Current level of study')).toBe('Level of study');
+    expect(personalDetailFor('Discord username (for team matching)')).toBe('Discord username');
+    expect(personalDetailFor('Team member 2 T-shirt size')).toBeNull();
+    expect(personalDetailFor('Describe your project')).toBeNull();
+  });
+  it('asks once, then fills from the remembered value however the question is worded', () => {
+    const f = { ...field('What is your t shirt size?'), kind: 'radio' as const, options: ['S', 'M', 'L'] };
+    expect(instantFill(f, {})).toEqual({ key: 'extra:T-shirt size', value: '' });
+    expect(instantFill(f, { extra: { 'T-shirt size': 'M' } })).toEqual({ key: 'extra', value: 'M' });
   });
 });

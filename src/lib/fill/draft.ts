@@ -87,6 +87,12 @@ export interface DraftProgress {
   (msg: string): void;
 }
 
+const KEY_LABELS: Record<string, string> = {
+  rollNo: 'roll number', cgpa: 'CGPA', cnic: 'CNIC', graduationYear: 'graduation year', linkedin: 'LinkedIn',
+  github: 'GitHub', firstName: 'first name', lastName: 'last name', extra: 'answer',
+};
+const keyLabel = (k: string) => (k.startsWith('extra:') ? k.slice(6) : KEY_LABELS[k] ?? k);
+
 export async function draftForm(
   scan: ScanResult,
   vault: Vault,
@@ -116,7 +122,7 @@ export async function draftForm(
       drafts.push(
         mk(f, {
           origin: pf.value ? 'profile' : 'none',
-          label: pf.value ? 'From your profile' : `Not in your profile — add your ${pf.key === 'extra' ? 'answer' : pf.key}`,
+          label: pf.value ? 'From your profile' : `Type your ${keyLabel(pf.key)} — FormVault will remember it`,
           answer: pf.value,
           profileKey: pf.key,
           approved: !!pf.value,

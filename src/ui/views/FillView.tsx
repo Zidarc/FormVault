@@ -261,7 +261,7 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
       setResult({ filled: outcomes.filter((o) => o.ok).length, failed });
       setBusy('Learning from your answers…');
       const typed = await readTab(tabId, drafts.map((d) => d.field)).catch(() => ({}));
-      const learn = await learnFromForm(approved, siteOf(scan), settings, typed);
+      const learn = await learnFromForm(drafts, siteOf(scan), settings, typed);
       setResult({ filled: outcomes.filter((o) => o.ok).length, failed, learn });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -322,6 +322,7 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
           {result.learn && (
             <ul className="sub" style={{ margin: 0, paddingLeft: 18 }}>
               {result.learn.saved > 0 && <li>Saved {result.learn.saved} answer{result.learn.saved === 1 ? '' : 's'} for next time.</li>}
+              {result.learn.remembered.length > 0 && <li>Remembered your {result.learn.remembered.join(', ').toLowerCase()} for next time.</li>}
               {result.learn.newRules.map((r) => (
                 <li key={r}>Learned: “{r}”</li>
               ))}

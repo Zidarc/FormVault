@@ -17,14 +17,17 @@ export interface LearnResult {
   newRules: string[];
   profileUpdates: number;
   inboxFinds: number;
+  /** Personal details remembered for next time, e.g. "T-shirt size" */
+  remembered: string[];
 }
 
 /**
- * @param drafts approved drafts as filled
+ * @param drafts all drafts for the form (only approved ones are saved as answers; personal details
+ *   typed straight into the page are remembered too)
  * @param typed values read back from the page after filling (user may have typed more), keyed "frameId:fieldId"
  */
 export async function learnFromForm(drafts: Draft[], site: string, settings: Settings, typed: Record<string, string | string[]> = {}): Promise<LearnResult> {
-  const res: LearnResult = { saved: 0, newRules: [], profileUpdates: 0, inboxFinds: 0 };
+  const res: LearnResult = { saved: 0, newRules: [], profileUpdates: 0, inboxFinds: 0, remembered: [] };
   const finalOf = (d: Draft) => {
     const t = typed[`${d.field.frameId}:${d.field.id}`];
     return t != null && str(t).trim() ? t : d.answer;
@@ -79,9 +82,16 @@ export async function learnFromForm(drafts: Draft[], site: string, settings: Set
 
   // Profile updates: "Update CGPA from 3.4 to 3.5?"
   const profilePatch: Partial<Profile> = {};
+  const extras: Record<string, string> = {};
   for (const d of drafts) {
     if (!d.profileKey || d.profileKey === 'extra' || d.profileKey === 'firstName' || d.profileKey === 'lastName') continue;
     const final = str(finalOf(d)).trim();
+    // "T-shirt size", "Dietary restrictions"…: you typed it, so it's yours — remember it directly.
+    if (d.profileKey.startsWith('extra:')) {
+      if (final && final.length <= 80) extras[d.profileKey.slice(6)] = final;
+      continue;
+    }
+    if (!d.approved) continue;
     if (final && final !== str(d.original).trim() && !d.field.options?.length) (profilePatch as any)[d.profileKey] = final;
   }
 
@@ -97,6 +107,10 @@ export async function learnFromForm(drafts: Draft[], site: string, settings: Set
     v.stats.draftsAcceptedUnedited += unedited;
     for (const r of res.newRules) v.style.push({ id: uid('st_'), rule: r.trim(), createdAt: nowIso() });
     res.profileUpdates = proposeProfile(v, profilePatch, { kind: 'form', label: `Form · ${site}`, at: nowIso() });
+    if (Object.keys(extras).length) {
+      v.profile.extra = { ...v.profile.extra, ...extras };
+      res.remembered = Object.keys(extras);
+    }
   });
 
   // New facts typed into answers the vault didn't have → Inbox
