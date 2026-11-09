@@ -73,6 +73,8 @@ describe('form reader — any form', () => {
     expect((document.querySelector('#s') as HTMLSelectElement).value).toBe('web');
     expect(sizeM.getAttribute('aria-checked')).toBe('true');
     expect(fv.read([byQ('Full name')])[byQ('Full name')]).toBe('Ali Khan');
+    // Selects read back as the visible label, which is what drafts hold — so the after-fill check matches.
+    expect(fv.read([byQ('Track')])[byQ('Track')]).toBe('Web');
   });
 });
 
