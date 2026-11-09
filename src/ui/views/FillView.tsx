@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NoAccessError, activeTab, fillTab, focusField, readTab, scanTab } from '@/lib/fill/client';
+import { didStick, isEmptyVal } from '@/lib/fill/verify';
 import { draftForm, rewrite, siteOf, writeFromEntry, type Draft, type RewriteKind } from '@/lib/fill/draft';
 import { learnFromForm, type LearnResult } from '@/lib/fill/learn';
 import { checklistText } from '@/lib/fill/pick';
-import type { ScanResult } from '@/lib/fill/types';
+import type { ScanResult, ScannedField } from '@/lib/fill/types';
 import { wordCount } from '@/lib/text';
 import type { Settings, Vault } from '@/lib/types';
 import { Empty, Status } from '../components';
@@ -169,6 +170,14 @@ function DraftCard({
   );
 }
 
+interface FillReport {
+  filled: number;
+  problems: { field: ScannedField; answer: string | string[]; reason: string }[];
+  /** Required fields still empty after filling */
+  blanks: ScannedField[];
+  learn?: LearnResult;
+}
+
 export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; settings: Settings; onOpenSettings: () => void }) {
   const [scan, setScan] = useState<ScanResult | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -177,7 +186,7 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
   const [error, setError] = useState('');
   const [needsAccess, setNeedsAccess] = useState(false);
   const [changed, setChanged] = useState(false);
-  const [result, setResult] = useState<{ filled: number; failed: string[]; learn?: LearnResult } | null>(null);
+  const [result, setResult] = useState<FillReport | null>(null);
   const vaultRef = useRef(vault);
   vaultRef.current = vault;
 
@@ -254,15 +263,30 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
         tabId,
         approved.map((d) => ({ id: d.field.id, frameId: d.field.frameId, value: d.answer })),
       );
-      const failed = outcomes.filter((o) => !o.ok).map((o) => {
+      // Give the page a moment to react, then read it back: some sites quietly undo outside changes.
+      setBusy('Checking the page…');
+      await new Promise((r) => setTimeout(r, 700));
+      const typed: Record<string, string | string[]> = await readTab(tabId, drafts.map((d) => d.field)).catch(() => ({}));
+      const keyOf = (d: Draft) => `${d.field.frameId}:${d.field.id}`;
+      const problems: FillReport['problems'] = [];
+      let filled = 0;
+      for (const o of outcomes) {
         const d = approved.find((x) => x.field.id === o.id);
-        return `${d?.field.question ?? o.id}: ${o.reason ?? 'could not fill'}`;
-      });
-      setResult({ filled: outcomes.filter((o) => o.ok).length, failed });
+        if (!d) continue;
+        const stuck = o.ok ? didStick(d.answer, typed[keyOf(d)]) : false;
+        if (o.ok && stuck !== false) filled++;
+        else
+          problems.push({
+            field: d.field,
+            answer: d.answer,
+            reason: o.ok ? "The site cleared it again — paste it in by hand." : o.reason ?? "Couldn't fill this one.",
+          });
+      }
+      const blanks = drafts.filter((d) => d.field.required && d.field.kind !== 'file' && !approved.includes(d) && isEmptyVal(typed[keyOf(d)])).map((d) => d.field);
+      setResult({ filled, problems, blanks });
       setBusy('Learning from your answers…');
-      const typed = await readTab(tabId, drafts.map((d) => d.field)).catch(() => ({}));
       const learn = await learnFromForm(drafts, siteOf(scan), settings, typed);
-      setResult({ filled: outcomes.filter((o) => o.ok).length, failed, learn });
+      setResult({ filled, problems, blanks, learn });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -316,9 +340,28 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
           <p className="msg ok">
             Filled {result.filled} field{result.filled === 1 ? '' : 's'}. Check the page and press Submit yourself.
           </p>
-          {result.failed.map((f) => (
-            <p key={f} className="msg err">{f}</p>
+          {result.problems.map((p) => (
+            <div key={p.field.frameId + ':' + p.field.id} className="msg err row">
+              <span className="grow">
+                <b>{p.field.question || 'A field'}</b> — {p.reason}
+              </span>
+              <button className="btn small" onClick={() => tabId != null && focusField(tabId, p.field)}>Show</button>
+              {typeof p.answer === 'string' && p.answer && (
+                <button className="btn small" onClick={() => navigator.clipboard.writeText(p.answer as string)}>Copy</button>
+              )}
+            </div>
           ))}
+          {result.blanks.length > 0 && (
+            <div className="msg busy" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              <span>Still empty and required:</span>
+              {result.blanks.map((f) => (
+                <div key={f.frameId + ':' + f.id} className="row">
+                  <span className="grow">{f.question || 'A field'}</span>
+                  <button className="btn small" onClick={() => tabId != null && focusField(tabId, f)}>Show</button>
+                </div>
+              ))}
+            </div>
+          )}
           {result.learn && (
             <ul className="sub" style={{ margin: 0, paddingLeft: 18 }}>
               {result.learn.saved > 0 && <li>Saved {result.learn.saved} answer{result.learn.saved === 1 ? '' : 's'} for next time.</li>}

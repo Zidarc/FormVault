@@ -10,6 +10,7 @@ import { cleanReadme, prettyName } from '../import/github';
 import { localProfileFields } from '../import/resume';
 import { editRatio, filterSignal, redactPersonal, titleSimilarity } from '../text';
 import { parseJson } from '../ai/providers';
+import { didStick } from '../fill/verify';
 import { emptyVault, type AnswerMemory } from '../types';
 import type { ScannedField } from '../fill/types';
 
@@ -195,5 +196,17 @@ describe('personal details', () => {
     const f = { ...field('What is your t shirt size?'), kind: 'radio' as const, options: ['S', 'M', 'L'] };
     expect(instantFill(f, {})).toEqual({ key: 'extra:T-shirt size', value: '' });
     expect(instantFill(f, { extra: { 'T-shirt size': 'M' } })).toEqual({ key: 'extra', value: 'M' });
+  });
+});
+
+describe('fill verification', () => {
+  it('notices values a site threw away', () => {
+    expect(didStick('Ali Khan', 'Ali Khan')).toBe(true);
+    expect(didStick('Ali Khan', '')).toBe(false);
+    expect(didStick('2025-03', '2025-03-01')).toBe(true);
+    expect(didStick('0300 1234567', '03001234567')).toBe(true);
+    expect(didStick(['React', 'Python'], ['Python', 'React', 'Go'])).toBe(true);
+    expect(didStick(['React', 'Python'], ['React'])).toBe(false);
+    expect(didStick('x', undefined)).toBeNull();
   });
 });
