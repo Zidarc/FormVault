@@ -54,6 +54,9 @@ export interface GenerateOpts {
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
+  groq: 'Groq (free)',
+  openrouter: 'OpenRouter (free models)',
+  xai: 'Grok (xAI)',
   gemini: 'Google Gemini (free tier)',
   openai: 'OpenAI',
   anthropic: 'Anthropic Claude',
@@ -61,6 +64,9 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
 };
 
 export const KEY_PAGES: Record<ProviderId, string> = {
+  groq: 'https://console.groq.com/keys',
+  openrouter: 'https://openrouter.ai/settings/keys',
+  xai: 'https://console.x.ai',
   gemini: 'https://aistudio.google.com/app/apikey',
   openai: 'https://platform.openai.com/api-keys',
   anthropic: 'https://console.anthropic.com/settings/keys',
@@ -76,6 +82,9 @@ export function checkKeyShape(provider: ProviderId, key: string): string | null 
   if (provider === 'gemini' && (!k.startsWith('AIza') || k.length < 39))
     return 'This key was copied incompletely — try copying again. Gemini keys start with "AIza" and are 39 characters long.';
   if (provider === 'openai' && !k.startsWith('sk-')) return 'OpenAI keys start with "sk-". Try copying it again.';
+  if (provider === 'groq' && !k.startsWith('gsk_')) return 'Groq keys start with "gsk_". Try copying it again.';
+  if (provider === 'openrouter' && !k.startsWith('sk-or-')) return 'OpenRouter keys start with "sk-or-". Try copying it again.';
+  if (provider === 'xai' && !k.startsWith('xai-')) return 'xAI keys start with "xai-". Try copying it again.';
   if (provider === 'anthropic' && !k.startsWith('sk-ant-'))
     return 'Claude keys start with "sk-ant-". Try copying it again.';
   return null;
@@ -165,7 +174,122 @@ export async function availableModels(settings: Settings): Promise<string[]> {
   const key = settings.keys[settings.provider]?.trim();
   if (!key) return [];
   if (settings.provider === 'gemini') return (await listGeminiModels(key)).gen.sort(stableFirst);
+  if (isCompat(settings.provider)) return [...(await compatModelIds(settings.provider, key))].sort();
   return [];
+}
+
+// ── OpenAI-format providers: OpenAI, Groq (free), OpenRouter (free models), xAI Grok ──
+
+export type CompatId = 'openai' | 'groq' | 'openrouter' | 'xai';
+
+interface Compat {
+  base: string;
+  /** Models to try, best first (matched against the provider's model list) */
+  prefer: RegExp[];
+  /** Used when the model list can't be read */
+  fallback: string[];
+  /** Hide models that can't chat (speech, safety filters…) */
+  skip?: RegExp;
+  /** Only these (e.g. OpenRouter's free models) */
+  only?: RegExp;
+  headers?: Record<string, string>;
+}
+
+export const COMPAT: Record<CompatId, Compat> = {
+  openai: { base: 'https://api.openai.com/v1', prefer: [/^gpt-4o-mini$/, /^gpt-.*mini$/], fallback: ['gpt-4o-mini'] },
+  groq: {
+    base: 'https://api.groq.com/openai/v1',
+    prefer: [/gpt-oss-120b/, /llama-3\.3-70b/, /llama-4-maverick/, /qwen.*32b/, /gpt-oss-20b/, /llama-4-scout/],
+    fallback: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile'],
+    skip: /whisper|guard|tts|orpheus|playai|compound|distil/i,
+  },
+  openrouter: {
+    base: 'https://openrouter.ai/api/v1',
+    prefer: [/deepseek.*(v3|chat)/, /llama-3\.3-70b/, /gpt-oss-120b/, /qwen.*(235b|72b)/, /gemma-3-27b/, /mistral-small/],
+    fallback: ['meta-llama/llama-3.3-70b-instruct:free'],
+    only: /:free$/,
+    headers: { 'HTTP-Referer': 'https://github.com/Zidarc/FormVault', 'X-Title': 'FormVault' },
+  },
+  xai: { base: 'https://api.x.ai/v1', prefer: [/grok-.*fast/, /grok-.*mini/, /grok/], fallback: ['grok-4-fast'], skip: /image|vision|imagine/i },
+};
+
+export const isCompat = (p: ProviderId): p is CompatId => p in COMPAT;
+
+const compatCache = new Map<string, { at: number; ids: string[] }>();
+
+async function compatModelIds(p: CompatId, key: string): Promise<string[]> {
+  const hit = compatCache.get(p + key);
+  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.ids;
+  const c = COMPAT[p];
+  const body = await http(`${c.base}/models`, { headers: { authorization: `Bearer ${key}`, ...c.headers } }, p);
+  const ids = ((body?.data ?? []) as any[])
+    .map((m) => String(m.id))
+    .filter((id) => (!c.skip || !c.skip.test(id)) && (!c.only || c.only.test(id)));
+  compatCache.set(p + key, { at: Date.now(), ids });
+  return ids;
+}
+
+/** Choose models in preference order from what the provider actually offers. */
+export function pickModels(ids: string[], c: Pick<Compat, 'prefer' | 'fallback'>, max = 3): string[] {
+  const picked: string[] = [];
+  for (const re of c.prefer) {
+    const m = ids.find((id) => re.test(id) && !picked.includes(id));
+    if (m) picked.push(m);
+  }
+  return (picked.length ? picked : ids.length ? ids : c.fallback).slice(0, max);
+}
+
+/** Up to three models to try in order. A model set in Settings always wins. */
+export async function compatModels(p: CompatId, key: string, preferred?: string): Promise<string[]> {
+  if (preferred) return [preferred];
+  let ids: string[] = [];
+  try {
+    ids = await compatModelIds(p, key);
+  } catch (e) {
+    if (e instanceof AiError && e.kind === 'key') throw e;
+  }
+  return pickModels(ids, COMPAT[p]);
+}
+
+async function compatChat(p: CompatId, key: string, model: string, opts: GenerateOpts): Promise<string> {
+  const c = COMPAT[p];
+  const send = (json: boolean) =>
+    http(
+      `${c.base}/chat/completions`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...c.headers },
+        body: JSON.stringify({
+          model,
+          temperature: opts.temperature ?? 0.4,
+          messages: [
+            { role: 'system', content: opts.system + (opts.json ? '\nRespond with a single JSON object and nothing else.' : '') },
+            {
+              role: 'user',
+              content: opts.images?.length
+                ? [
+                    ...opts.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } })),
+                    { type: 'text', text: opts.prompt },
+                  ]
+                : opts.prompt,
+            },
+          ],
+          ...(json ? { response_format: { type: 'json_object' } } : {}),
+        }),
+      },
+      p,
+    );
+  let body: any;
+  try {
+    body = await send(!!opts.json);
+  } catch (e) {
+    // Some models don't do JSON mode; the prompt already asks for JSON, so try again without it.
+    if (!opts.json || !(e instanceof AiError) || e.kind !== 'other' || !/response_format|json/i.test(e.message)) throw e;
+    body = await send(false);
+  }
+  const text = body?.choices?.[0]?.message?.content ?? '';
+  if (!text) throw new AiError(`${PROVIDER_LABELS[p]} returned an empty answer. Try again, or pick another model in Settings.`, 'format');
+  return text;
 }
 
 // ── generation ──
@@ -215,33 +339,19 @@ export async function generate(settings: Settings, opts: GenerateOpts): Promise<
     throw lastErr;
   }
 
-  if (p === 'openai') {
-    const model = settings.models.openai || 'gpt-4o-mini';
-    const body = await http(
-      'https://api.openai.com/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: opts.system },
-            {
-              role: 'user',
-              content: opts.images?.length
-                ? [
-                    ...opts.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } })),
-                    { type: 'text', text: opts.prompt },
-                  ]
-                : opts.prompt,
-            },
-          ],
-          ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
-        }),
-      },
-      'openai',
-    );
-    return body?.choices?.[0]?.message?.content ?? '';
+  if (p in COMPAT) {
+    const models = await compatModels(p as CompatId, key, settings.models[p]);
+    let lastErr: unknown;
+    for (const model of models) {
+      try {
+        return await compatChat(p as CompatId, key, model, opts);
+      } catch (e) {
+        lastErr = e;
+        // Free tiers have per-model daily limits — the next model has its own allowance.
+        if (!(e instanceof AiError) || e.kind !== 'quota') throw e;
+      }
+    }
+    throw lastErr;
   }
 
   if (p === 'anthropic') {
@@ -388,8 +498,12 @@ export async function testKey(provider: ProviderId, key: string): Promise<string
     if (provider === 'gemini') {
       modelCache.delete('g' + key.trim());
       await listGeminiModels(key.trim());
-    } else if (provider === 'openai') {
-      await http('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key.trim()}` } }, 'openai');
+    } else if (provider === 'openrouter') {
+      // Its model list is public, so check the key itself.
+      await http('https://openrouter.ai/api/v1/key', { headers: { authorization: `Bearer ${key.trim()}` } }, 'openrouter');
+    } else if (isCompat(provider)) {
+      compatCache.delete(provider + key.trim());
+      await compatModelIds(provider, key.trim());
     } else if (provider === 'anthropic') {
       await http(
         'https://api.anthropic.com/v1/models',

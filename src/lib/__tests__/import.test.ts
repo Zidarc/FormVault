@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { retryAfterSeconds } from '../ai/providers';
+import { COMPAT, pickModels, retryAfterSeconds } from '../ai/providers';
 import { cleanOcrText, ocrUsable } from '../import/ocr';
 import { docxXmlToText } from '../import/resume';
 import { classifyDocText, htmlToText, kindFromName } from '../import/route';
@@ -80,5 +80,18 @@ describe('pasted links', () => {
     expect(classifyUrl(page).kind).toBe('page');
     expect(originsFor(page)).toEqual(['https://blog.example.com/*']);
     expect(originsFor(asUrl('https://github.com/Zidarc')!)).toEqual([]);
+  });
+});
+
+describe('OpenAI-format providers', () => {
+  it('picks the best free Groq models and skips speech and safety models', () => {
+    const ids = ['whisper-large-v3', 'llama-guard-4-12b', 'llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'openai/gpt-oss-120b']
+      .filter((id) => !COMPAT.groq.skip!.test(id));
+    expect(pickModels(ids, COMPAT.groq)).toEqual(['openai/gpt-oss-120b', 'llama-3.3-70b-versatile']);
+  });
+  it('falls back when the model list is unavailable', () => {
+    expect(pickModels([], COMPAT.groq)[0]).toBe('openai/gpt-oss-120b');
+    expect(COMPAT.openrouter.only!.test('meta-llama/llama-3.3-70b-instruct:free')).toBe(true);
+    expect(COMPAT.openrouter.only!.test('openai/gpt-5')).toBe(false);
   });
 });

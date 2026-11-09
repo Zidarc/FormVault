@@ -33,17 +33,21 @@ export function SettingsView({ vault, settings }: { vault: Vault; settings: Sett
 
   return (
     <>
-      <Card title="AI" sub="Bring your own key. Gemini's free tier is enough for most students.">
+      <Card title="AI" sub="Bring your own key. Groq's free tier is enough for most students — about one request per form.">
         <KeySetup settings={settings} />
         {settings.provider !== 'builtin' && (
           <label className="field">
             <span>Model</span>
-            {settings.provider === 'gemini' && models.length ? (
+            {models.length ? (
               <select
-                value={settings.models.gemini ?? ''}
-                onChange={(e) => updateSettings({ models: { ...settings.models, gemini: e.target.value || undefined } })}
+                value={settings.models[settings.provider] ?? ''}
+                onChange={(e) => updateSettings({ models: { ...settings.models, [settings.provider]: e.target.value || undefined } })}
               >
-                <option value="">Automatic (Flash-Lite, then Flash) — most free requests</option>
+                <option value="">
+                  {settings.provider === 'gemini'
+                    ? 'Automatic (Flash-Lite, then Flash) — most free requests'
+                    : 'Automatic — best available, switches model when one runs out'}
+                </option>
                 {models.map((m) => (
                   <option key={m} value={m}>{m}</option>
                 ))}

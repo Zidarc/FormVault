@@ -163,7 +163,7 @@ export const emptyVault = (): Vault => ({
   stats: { draftsShown: 0, draftsAcceptedUnedited: 0 },
 });
 
-export type ProviderId = 'gemini' | 'openai' | 'anthropic' | 'builtin';
+export type ProviderId = 'groq' | 'gemini' | 'openrouter' | 'openai' | 'anthropic' | 'xai' | 'builtin';
 
 export interface Settings {
   provider: ProviderId;
@@ -184,7 +184,7 @@ export interface Settings {
 }
 
 export const defaultSettings = (): Settings => ({
-  provider: 'gemini',
+  provider: 'groq',
   keys: {},
   models: {},
   chipsEnabled: true,

@@ -15,6 +15,8 @@ export function KeySetup({ settings, big }: { settings: Settings; big?: boolean 
     setKey(settings.keys[provider] ?? '');
     setState(settings.keys[provider] || provider === 'builtin' ? 'ok' : 'idle');
     setMsg('');
+    // Switching back to a provider whose key is already saved makes it the active one straight away.
+    if (provider !== settings.provider && settings.keys[provider]?.trim()) void updateSettings({ provider });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider]);
 
@@ -38,17 +40,28 @@ export function KeySetup({ settings, big }: { settings: Settings; big?: boolean 
     timer.current = window.setTimeout(() => check(k), 400);
   };
 
-  const providers: ProviderId[] = ['gemini', 'openai', 'anthropic', ...(builtinAvailable() ? (['builtin'] as const) : [])];
+  const providers: ProviderId[] = ['groq', 'gemini', 'openrouter', 'anthropic', 'openai', 'xai', ...(builtinAvailable() ? (['builtin'] as const) : [])];
+  const FREE = new Set<ProviderId>(['groq', 'gemini', 'openrouter', 'builtin']);
 
   return (
     <div className="stack">
-      <div className="seg" role="group" aria-label="AI provider">
-        {providers.map((p) => (
-          <button key={p} aria-pressed={provider === p} onClick={() => setProvider(p)}>
-            {p === 'gemini' ? 'Gemini (free)' : p === 'openai' ? 'OpenAI' : p === 'anthropic' ? 'Claude' : 'On-device'}
-          </button>
-        ))}
-      </div>
+      <label className="field">
+        <span>AI provider</span>
+        <select value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)}>
+          <optgroup label="Free">
+            {providers.filter((p) => FREE.has(p)).map((p) => (
+              <option key={p} value={p}>
+                {p === 'groq' ? 'Groq — free, no card (recommended)' : p === 'builtin' ? 'On-device (Chrome built-in AI)' : PROVIDER_LABELS[p]}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Paid key">
+            {providers.filter((p) => !FREE.has(p)).map((p) => (
+              <option key={p} value={p}>{PROVIDER_LABELS[p]}</option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
 
       {provider === 'builtin' ? (
         <div className="stack">
@@ -59,9 +72,19 @@ export function KeySetup({ settings, big }: { settings: Settings; big?: boolean 
         <>
           <div className="row">
             <a className={`btn ${big ? 'big primary' : ''}`} href={KEY_PAGES[provider]} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-              {provider === 'gemini' ? 'Get my free key' : `Get a ${PROVIDER_LABELS[provider]} key`}
+              {FREE.has(provider) ? 'Get my free key' : `Get a ${PROVIDER_LABELS[provider]} key`}
             </a>
           </div>
+          {provider === 'groq' && (
+            <ol className="sub" style={{ margin: 0, paddingLeft: 18 }}>
+              <li>Sign in (Google or GitHub works)</li>
+              <li>Click <b>Create API Key</b>, give it any name</li>
+              <li>Copy it (starts with <code>gsk_</code>) and paste it below</li>
+            </ol>
+          )}
+          {provider === 'openrouter' && (
+            <p className="sub">FormVault only uses OpenRouter's <b>free</b> models, so a key without credit works.</p>
+          )}
           {provider === 'gemini' && (
             <ol className="sub" style={{ margin: 0, paddingLeft: 18 }}>
               <li>Sign in with Google</li>
