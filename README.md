@@ -5,7 +5,7 @@
 FormVault is a free, open-source browser extension for students. You connect your scattered history once: LinkedIn, ChatGPT/Claude/Gemini chats, GitHub, Devpost, your resume and certificates. FormVault builds a vault from it. When you open a hackathon or application form, it drafts every answer from that vault. You review the drafts, click **Fill**, and press Submit yourself.
 
 - **No server.** The vault stays in your browser. You can export it as a file, lock it with a password, or sync it to a hidden folder in your own Google Drive.
-- **Free.** You bring your own free Gemini key. Each form takes one AI call, and personal details never go to the AI.
+- **Free.** You bring your own free AI key — [Groq](https://console.groq.com/keys) needs no card. Gemini, OpenRouter's free models, Claude, OpenAI and Grok work too. Each form takes one AI call, and personal details never go to the AI.
 - **Gets better with use.** It saves the answers you approve and reuses them on similar questions. It also learns your writing style from the edits you make.
 
 ## Features
@@ -32,7 +32,7 @@ npm run build          # Firefox (MV3) → .output/firefox-mv3
 
 1. Open `about:debugging#/runtime/this-firefox` in Firefox 128 or newer.
 2. Click **Load Temporary Add-on…** and choose `.output/firefox-mv3/manifest.json`.
-3. The welcome tab opens. Paste a free Gemini key from [Google AI Studio](https://aistudio.google.com/app/apikey).
+3. The welcome tab opens. Paste a free key from [Groq](https://console.groq.com/keys) (no card needed), or pick another provider from the list.
 4. Import something, approve it in the **Inbox**, then open a form and click the FormVault toolbar icon (or press **Alt+Shift+F**).
 
 For live reloading while you develop, run `npm run dev`. It launches Firefox with the extension loaded.
@@ -72,7 +72,7 @@ src/
     capture.content.ts   "Add to vault?" chips
     sidepanel/ welcome/  the UI
   lib/
-    ai/                  providers (Gemini, OpenAI, Claude, on-device), prompts, rate-limit retry
+    ai/                  providers (Groq, Gemini, OpenRouter, Claude, OpenAI, Grok, on-device), prompts, rate-limit retry
     import/              Quick-add router, OCR, images, links, LinkedIn, chats, resume, GitHub, Devpost
     fill/                profile matching, answer memory, picks, one-call drafting, learning
     inbox.ts             proposals, duplicate merging
