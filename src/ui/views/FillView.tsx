@@ -186,6 +186,8 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
   const [error, setError] = useState('');
   const [needsAccess, setNeedsAccess] = useState(false);
   const [changed, setChanged] = useState(false);
+  // For the page-change listener: after you fill a page and press Next, the next page is scanned for you.
+  const filledTabRef = useRef<number | null>(null);
   const [result, setResult] = useState<FillReport | null>(null);
   const vaultRef = useRef(vault);
   vaultRef.current = vault;
@@ -241,13 +243,27 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
     check();
     const l = (changes: Record<string, unknown>, area: string) => area === 'session' && 'scanRequest' in changes && check();
     browser.storage.onChanged.addListener(l);
-    const m = (msg: any) => {
-      if (msg?.type === 'fv:pageChanged') setChanged(true);
+    const m = (msg: any, sender: Browser.runtime.MessageSender) => {
+      if (msg?.type !== 'fv:pageChanged') return;
+      const from = sender.tab?.id;
+      if (from != null && from === filledTabRef.current) {
+        filledTabRef.current = null;
+        run(from);
+      } else setChanged(true);
     };
     browser.runtime.onMessage.addListener(m);
+    // Forms that load a whole new page on "Next" (Google Forms): try to read it; without access the
+    // panel shows how to grant it (one click on the icon).
+    const u = (id: number, info: Browser.tabs.OnUpdatedInfo) => {
+      if (info.status !== 'complete' || id !== filledTabRef.current) return;
+      filledTabRef.current = null;
+      run(id);
+    };
+    browser.tabs.onUpdated.addListener(u);
     return () => {
       browser.storage.onChanged.removeListener(l);
       browser.runtime.onMessage.removeListener(m);
+      browser.tabs.onUpdated.removeListener(u);
     };
   }, [run]);
 
@@ -284,6 +300,7 @@ export function FillView({ vault, settings, onOpenSettings }: { vault: Vault; se
       }
       const blanks = drafts.filter((d) => d.field.required && d.field.kind !== 'file' && !approved.includes(d) && isEmptyVal(typed[keyOf(d)])).map((d) => d.field);
       setResult({ filled, problems, blanks });
+      filledTabRef.current = tabId;
       setBusy('Learning from your answers…');
       const learn = await learnFromForm(drafts, siteOf(scan), settings, typed);
       setResult({ filled, problems, blanks, learn });
