@@ -1,3 +1,4 @@
+import { PERSONAL_DETAILS } from '@/lib/fill/profileMatch';
 import { useEffect, useState } from 'react';
 import { nowIso, uid } from '@/lib/ids';
 import { relink, titleOf } from '@/lib/inbox';
@@ -49,8 +50,18 @@ function ProfileEditor({ vault }: { vault: Vault }) {
         ))}
       </div>
       <details>
-        <summary>Other details ({Object.keys(p.extra ?? {}).length})</summary>
+        <summary>Event details &amp; other ({Object.keys(p.extra ?? {}).length})</summary>
         <div className="stack" style={{ marginTop: 8 }}>
+          <p className="hint">Hackathons keep asking these. FormVault fills them locally and never sends them to the AI.</p>
+          <div className="row" style={{ gap: 4 }}>
+            {PERSONAL_DETAILS.map(([label]) => label)
+              .filter((label) => !Object.keys(p.extra ?? {}).some((k) => k.toLowerCase() === label.toLowerCase()))
+              .map((label) => (
+                <button key={label} className="btn small" onClick={() => setP({ ...p, extra: { ...p.extra, [label]: '' } })}>
+                  + {label}
+                </button>
+              ))}
+          </div>
           {Object.entries(p.extra ?? {}).map(([k, val]) => (
             <div className="row" key={k}>
               <div className="grow">
